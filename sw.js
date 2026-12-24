@@ -1,4 +1,4 @@
-const version='pig-race-three-v8'
+const version='pig-race-three-v11'
 const url=path=>new URL(path,self.registration.scope).href
 const files=['index.html','world.js','three.min.js','assets/sculpt.js','assets/dirt_floorDiffuse.jpg','assets/dirt_floornor_gl.jpg','assets/grass_groundDiffuse.jpg','assets/grass_groundnor_gl.jpg','assets/meadow.jpg','assets/sunset.jpg','assets/oak.jpg'].map(url)
 self.addEventListener('install',event=>event.waitUntil(caches.open(version).then(cache=>cache.addAll(files))))

@@ -234,16 +234,35 @@ const hide=texture(512,(g,n)=>{
  }
 })
 hide.wrapS=hide.wrapT=T.RepeatWrapping
+// Shared joint layout, separate silhouettes. Dimensions never affect the collision rules.
+const builds=[
+ {width:1.09,height:.96,length:.96,belly:.105,haunch:.02,face:1.12,nose:.98,ear:.24,curl:1.18,tilt:.08},
+ {width:.87,height:1.12,length:1.06,belly:-.09,haunch:.04,face:1.04,nose:1.13,ear:.295,curl:.8,tilt:-.13},
+ {width:1.03,height:1.01,length:1.09,belly:.02,haunch:.13,face:1.08,nose:1.06,ear:.17,curl:1.05,tilt:.14},
+ {width:1.14,height:1.07,length:.95,belly:.1,haunch:.14,face:1.14,nose:.94,ear:.19,curl:1.27,tilt:-.05},
+ {width:.96,height:.89,length:.9,belly:.08,haunch:.04,face:1.14,nose:.92,ear:.31,curl:1,tilt:-.16}
+]
 function pigModel(k){
+ const spec=builds[k]
  const root=group(scene),shadow=contact(root,1.42,2.4),body=group(root),legs=[],ears=[]
  const skinGeo=new T.BufferGeometry(),verts=anatomy.v
- skinGeo.setAttribute('position',new T.Float32BufferAttribute(verts,3));skinGeo.setIndex(anatomy.i);skinGeo.computeVertexNormals()
+ const shape=verts.slice()
+ for(let i=0;i<shape.length;i+=3){
+ let x=verts[i],y=verts[i+1],z=verts[i+2]
+ const smooth=T.MathUtils.smoothstep,leg=smooth(y,.16,.53)
+ const belly=Math.exp(-((z+.07)**2)*7)*spec.belly
+ const rump=Math.exp(-((z+.53)**2)*16)*spec.haunch
+ const cheek=Math.exp(-((z-.83)**2)*70-((y-.54)**2)*84)
+ shape[i]=x*(1+leg*(belly+rump)+.045*cheek)
+ shape[i+1]=y+leg*(belly*(y-.59)+rump*.39)+smooth(z,.53,.76)*(.027+.018*cheek)
+ }
+ skinGeo.setAttribute('position',new T.Float32BufferAttribute(shape,3));skinGeo.setIndex(anatomy.i);skinGeo.computeVertexNormals()
  const bones=[]
  function bone(parent,x,y,z){
   const b=new T.Bone();bones.push(b);parent.add(b);b.position.set(x,y,z);return b
  }
  const base=bone(body,0,0,0),head=bone(base,0,.62,.56)
- let tone=['#f6baaa','#a96b45','#ebbd92','#564842','#ffe2d4'][k]
+ let tone=['#f5c3b4','#b7704a','#d7a875','#51483f','#fce5d2'][k]
  for(let a of [-1,1])for(let b of [-1,1]){
  let joint=bone(base,a*.2,.531,b===1?.4:-.51),ankle=bone(joint,0,-.27,b===1?0:-.055)
  legs.push({joint,ankle,a,b})
@@ -258,55 +277,125 @@ function pigModel(k){
  idx.push(0,1,j,j+1);weights.push(1-h-l,h,l*(1-f),l*f)
  uv.push(z*.87+x*.19,Math.atan2(x,y-.58)/Math.PI+.5)
  let col=new T.Color(tone)
- let pattern=Math.sin(x*11+y*5)*Math.cos(z*8)+Math.sin(z*12+y*9)*.58
- if(k===4||k===1)col.lerp(new T.Color(0x392824),smooth(pattern,.5,.75))
+ if(k===2)col.lerp(new T.Color(0xeed6ba),smooth(y,.68,.81)*(1-smooth(Math.abs(x),.04,.105)))
+ if(k===3)col.lerp(new T.Color(0xf5c1bb),smooth(z,.77,1.08))
+ const blush=Math.hypot((Math.abs(x)-.212),y-.518,z-.864)
+ col.lerp(new T.Color(0xe89289),.24*(1-smooth(blush,.03,.109)))
  let eye=Math.hypot((Math.abs(x)-.212)*.85,y-.622,z-.862)
- col.lerp(new T.Color(0x774039),.56*(1-smooth(eye,.024,.088)))
+ col.lerp(new T.Color(0x774039),.34*(1-smooth(eye,.024,.088)))
  col.lerp(new T.Color(0xe78578),.52*smooth(z,.9,1.17))
- col.multiplyScalar((.54+.46*smooth(y,.04,.65))*(.89+rand()*.11))
+ col.multiplyScalar((.54+.46*smooth(y,.04,.65))*(.97+rand()*.03))
  shades.push(col.r,col.g,col.b)
  if(y>.52&&z<.54&&rand()<.68){
  let n=skinGeo.attributes.normal
- hair.push(x,y,z,x+n.getX(i/3)*.008,y+n.getY(i/3)*.012,z-.02*rand())
+ hair.push(shape[i],shape[i+1],z,shape[i]+n.getX(i/3)*.008,shape[i+1]+n.getY(i/3)*.012,z-.02*rand())
  }
  }
  for(let [name,v,n] of [['uv',uv,2],['color',shades,3],['skinWeight',weights,4]])skinGeo.setAttribute(name,new T.Float32BufferAttribute(v,n))
  skinGeo.setAttribute('skinIndex',new T.Uint16BufferAttribute(idx,4))
- const mesh=new T.SkinnedMesh(skinGeo,new T.MeshStandardMaterial({map:hide,vertexColors:true,bumpMap:hide,bumpScale:.006,roughness:.72}))
+ const mesh=new T.SkinnedMesh(skinGeo,new T.MeshStandardMaterial({map:hide,vertexColors:true,bumpMap:hide,bumpScale:.002,roughness:.72}))
+ // Sample markings in rest coordinates so the edges stay smooth during animation.
+ if(k===4||k===1){
+  mesh.material.customProgramCacheKey=()=> 'coat'+k
+  mesh.material.onBeforeCompile=shader=>{
+   shader.uniforms.spotColor={value:new T.Color(k===4?0x362a25:0x753922)}
+   shader.vertexShader='varying vec3 restPos;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nrestPos=position;')
+   shader.fragmentShader='varying vec3 restPos; uniform vec3 spotColor;\n'+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+    vec3 pointOnHide=restPos;
+    float p=sin(pointOnHide.x*9.+pointOnHide.y*6.)*cos(pointOnHide.z*8.)+.58*sin(pointOnHide.z*13.+pointOnHide.y*10.)+.035*sin(pointOnHide.y*160.+pointOnHide.z*65.);
+    diffuseColor.rgb=mix(diffuseColor.rgb,spotColor,smoothstep(.57,.74,p)*(1.-smoothstep(.38,.57,pointOnHide.z)));`)
+  }
+ }
  body.add(mesh);body.updateMatrixWorld(true);mesh.bind(new T.Skeleton(bones));mesh.castShadow=mesh.receiveShadow=true
- const fuzz=new T.LineSegments(new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(hair,3)),new T.LineBasicMaterial({color:0xffe6c6,transparent:true,opacity:.22,depthWrite:false}))
+ // Short guard hairs follow the surface normal and lie towards the rump.
+ const na=skinGeo.attributes.normal
+ for(let j=0;j<anatomy.i.length;j+=3){
+  let a=anatomy.i[j],b=anatomy.i[j+1],c=anatomy.i[j+2]
+  if(verts[3*a+1]<.37||verts[3*a+2]>.44)continue
+  let r=rand(),q=(1-r)*rand()
+  let xyz=[0,1,2].map(n=>shape[3*a+n]*r+shape[3*b+n]*q+shape[3*c+n]*(1-r-q))
+  let len=.004+.008*rand()
+  hair.push(...xyz,xyz[0]+na.getX(a)*len,xyz[1]+na.getY(a)*len,xyz[2]-.019*rand())
+ }
+ const fuzz=new T.LineSegments(new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(hair,3)),new T.LineBasicMaterial({color:[0xffe6ce,0xe9a46e,0xffdb9e,0xac9787,0xf5dfcc][k],transparent:true,opacity:.14,depthWrite:false}))
  body.add(fuzz)
- const muzzle=ell(head,0xe98e83,0,-.14,.585,.139,.102,.056)
- muzzle.material.bumpMap=hide;muzzle.material.bumpScale=.003;muzzle.material.roughness=.51
+ body.scale.set(spec.width,spec.height,spec.length)
+ shadow.scale.set(spec.width,spec.length,1)
+ head.scale.set(spec.face/spec.width,spec.face/spec.height,spec.nose/spec.length)
+ head.position.y+=.012
+ // Rounded nasal disc with inset, pigmented nostrils, continuous across the rim.
+ const snout=group(head,0,-.116,.599)
+ snout.scale.set([1,.96,1.02,1.07,.95][k],1,1/spec.nose)
+ const disc=new T.SphereGeometry(1,64,42),pos=disc.attributes.position,skinColors=[]
+ const flesh=new T.Color([0xef9b94,0xce806e,0xe89c8c,0x966965,0xf2aca1][k])
+ for(let i=0;i<pos.count;i++){
+  const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i)
+  const dist=Math.hypot((Math.abs(x)-.436+y*.062)/.207,(y-.02)/.38)
+  const hole=(1-smooth(dist,.52,1.13))*smooth(z,.01,.46)
+  const rim=Math.exp(-((dist-1.11)**2)*22)*smooth(z,.01,.53)
+  pos.setXYZ(i,x*.135*(1-.055*y),y*.093,.059*Math.sign(z)*Math.pow(Math.abs(z),.51)-.035*hole+.004*rim-.009*y)
+  const c=flesh.clone().lerp(new T.Color(0x261010),hole**.39).multiplyScalar(.92+.08*rand()+.085*rim)
+  skinColors.push(c.r,c.g,c.b)
+ }
+ disc.setAttribute('color',new T.Float32BufferAttribute(skinColors,3));disc.computeVertexNormals()
+ const muzzle=new T.Mesh(disc,new T.MeshStandardMaterial({vertexColors:true,bumpMap:hide,bumpScale:.0018,roughness:.43}))
+ muzzle.castShadow=true;snout.add(muzzle)
  const eyes=[]
- ell(head,0x9b514b,0,-.24,.473,.101,.009,.054)
+ // Short whiskers below the bridge, attached to the moving snout.
+ const whiskers=[]
+ for(let a of [-1,1])for(let n=0;n<11;n++){
+  let y=rand()*.064-.048,z=-.048-rand()*.057
+  whiskers.push(a*.119,y,z,a*(.142+rand()*.025),y-.012,z+.039)
+ }
+ snout.add(new T.LineSegments(new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(whiskers,3)),new T.LineBasicMaterial({color:0xffe5bf,transparent:true,opacity:.29})))
+ const proxy=new T.Mesh(skinGeo,new T.MeshBasicMaterial({side:T.DoubleSide}))
  for(let a of [-1,1]){
- let nostril=group(head,a*.059,-.14,.633)
- nostril.rotation.z=-a*.26;nostril.rotation.y=.17*a
- ell(nostril,0xa84b46,0,0,0,.03,.044,.008)
- ell(nostril,0x40201a,0,.002,.006,.02,.034,.006)
- let eye=group(head,a*.193,.007,.285);eyes.push(eye)
- ell(head,tone,a*.183,.007,.277,.047,.039,.037)
- ell(eye,0x201716,0,0,0,.034,.029,.032).material.roughness=.12
- ell(eye,0xfef5df,a*.02,.01,.023,.006,.006,.006)
- let ear=group(head,a*.145,.171,.087);ears.push(ear)
+ // Place eyelids on the actual surface of the cheek.
+ const hit=new T.Raycaster(new T.Vector3(a,.668,.86),new T.Vector3(-a,0,0)).intersectObject(proxy)[0]
+ const eye=group(head,hit.point.x-a*.005,.048,.3);eyes.push(eye)
+ eye.rotation.y=a*.86
+ ell(eye,0x3e261c,0,0,0,.033,.026,.022).material.roughness=.15
+ ell(eye,0x140f0f,-a*.003,0,.011,.021,.022,.015)
+ ell(eye,0xfaf1d9,-.009,.012,.024,.0046,.0046,.003).material.emissive.setHex(0x999999)
+ for(let upper of [1,-1]){
+  const curve=new T.CatmullRomCurve3(Array.from({length:9},(_,j)=>{
+   let t=(j-4)/4
+   return new T.Vector3(t*.041,upper*(1-t*t)*(upper>0?.024:.021)+t*a*.004,.009-.015*t*t)
+  }))
+  const lid=new T.Mesh(new T.TubeGeometry(curve,12,upper>0?.007:.005,6),new T.MeshStandardMaterial({color:new T.Color(tone).multiplyScalar(.61)}))
+  eye.add(lid)
+ }
+ let ear=group(head,a*.158,.19,.097);ears.push(ear)
+ ear.scale.z=spec.face/spec.nose
  const v=[],ix=[],cs=[]
  for(let j=0;j<=12;j++)for(let q=0;q<=10;q++){
-  let t=j/12,u=q/5-1,w=(.098+.093*Math.sin(t*3.1))*(1-t**1.65)+.005
-  v.push(a*(w*u+.211*t),t*.255-.026*u*u,.049*u*u+.17*t*t-.053*Math.sin(t*3.14)+u*.033)
-  let col=new T.Color(0xc4605a).lerp(new T.Color(tone),smooth(Math.abs(u),.42,1))
+  let t=j/12,u=q/5-1
+  const spread=[.143,.082,.241,.205,.117][k]
+  const fold=k===2?.275:k===4&&a===1?.28:k===3?.055:.016
+  const taper=[.55,1.16,.52,.33,.74][k]
+  let w=(.082+.035*Math.sin(t*3.14))*Math.pow(1-t*t,taper)+.002
+  let y=t*spec.ear-.023*u*u-fold*t*t+.052*Math.sin(Math.PI*t)
+  v.push(a*(w*u+spread*t),y,.055*u*u+.092*t*t+fold*.5*t-.05*Math.sin(t*3.14)+u*.018)
+  let col=new T.Color(k===3?0x965e54:0xda8981).lerp(new T.Color(tone),smooth(Math.abs(u),.5,.91))
   cs.push(col.r,col.g,col.b)
   let i=j*11+q;if(j&&q)ix.push(i-12,i-11,i,i-12,i,i-1)
  }
  let geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(v,3));geo.setAttribute('color',new T.Float32BufferAttribute(cs,3));geo.setIndex(ix);geo.computeVertexNormals()
  let flap=new T.Mesh(geo,new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide}));ear.add(flap);flap.castShadow=true
+ const rimPath=[]
+ for(let j=0;j<=24;j++){
+   let offset=(Math.min(j,24-j)*11+(j>12?10:0))*3
+   rimPath.push(new T.Vector3().fromArray(v,offset))
+ }
+ const border=new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(rimPath),28,.006,6),mats.get(tone)||new T.MeshStandardMaterial({color:tone}))
+ ear.add(border)
  }
  let pts=[]
  for(let i=0;i<=36;i++){
- let t=i/36;pts.push(new T.Vector3(.05*Math.sin(t*9),.072-.057*Math.cos(t*9),-.135*t))
+ let t=i/36,angle=t*[8.5,6.8,10,8,11][k];pts.push(new T.Vector3(.061*Math.sin(angle)*spec.curl,.073-.065*Math.cos(angle)*spec.curl,-.16*t))
  }
  const tail=new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts),32,.015,7),new T.MeshStandardMaterial({color:tone}))
- body.add(tail);tail.position.set(0,.69,-.794);tail.castShadow=true
+ body.add(tail);tail.position.set(0,.714,-.787);tail.castShadow=true
  return {root,body,shadow,head,legs,ears,tail,fuzz,eyes,muzzle}
 }
 const herd=names.map((_,k)=>pigModel(k))
@@ -316,24 +405,56 @@ function animatePig(p,menuView){
  let face=herd[p.skin]
  const blink=Math.max(.04,Math.min(1,Math.abs((clock+p.skin*.64)%3.8-2.6)*11))
  for(let eye of face.eyes)eye.scale.y=blink
- face.muzzle.scale.y=.102+.003*Math.sin(clock*6)
- let t=menuView?clock*2:p.d*2.48,running=!menuView&&count<=0
+ face.muzzle.scale.y=1+.021*Math.sin(clock*6)
+ let running=!menuView&&count<=0
+ let t=running?(p.phase||0):clock*2
+ const spec=builds[p.skin],air=T.MathUtils.smoothstep(p.z,0,.68)
+ const settle=Math.min(1,(p.landedAgo??1)/.19)
+ const compression=Math.sin(Math.PI*settle)*(1-settle)*1.5
+ const turn=running&&p===player?(p.lean||0):0
  root.position.set(p.x*1.25,0,menuView?0:player.d-p.d)
- root.rotation.y=menuView?-.67+.15*Math.sin(clock*.7):Math.PI-(p===player?(p.target-p.x)*.22:0)
- body.position.y=p.z+(running?.028-.035*Math.cos(2*t):.002*Math.sin(t))
- body.rotation.x=running?-.044*Math.sin(t*2)-.018*(p.vy||0):0
- body.rotation.z=running?.04*Math.sin(t):0
- head.rotation.x=.075*Math.sin(t);head.rotation.y=menuView?.32+.14*Math.sin(t*.6):.04*Math.sin(t)
- legs.forEach(({joint,ankle,a,b})=>{
- let phase=t+(a*b<0?Math.PI:0)+b*.15
- // Fold the lower limb on recovery and extend it through stance.
- let lift=Math.max(0,-Math.cos(phase))
- let fold=b*.95*lift
- let tuck=T.MathUtils.smoothstep(p.z,.02,.85)
- ankle.rotation.x=running?fold*(1-tuck)+b*.95*tuck:0
- joint.rotation.x=running?(.69*Math.sin(phase)-fold*.46)*(1-tuck)-b*.24*tuck:0
- })
- ears.forEach((ear,j)=>ear.rotation.x=.12+Math.sin(t*2+j)*.13+.14*Math.sin(clock*2.6+j))
+ root.rotation.y=menuView?-.75+.19*Math.sin(clock*.7):Math.PI-turn*.23
+ body.position.y=p.z
+ body.rotation.x=running?-.038*Math.sin(t*2)*(1-air)-.025*(p.vy||0)*air+.044*compression:0
+ body.rotation.z=running?.027*Math.sin(t)*(1-air)+turn*.11:0
+ head.rotation.x=running?.049*Math.sin(t*2-.5)+.058*compression:.065*Math.sin(t)+.055*Math.sin(.63*t)
+ head.rotation.y=menuView?.15+.1*Math.sin(t*.6):.028*Math.sin(t)-.14*turn
+ head.rotation.z=menuView?spec.tilt*.35+.035*Math.sin(clock*1.6):-.04*turn
+ const pace=T.MathUtils.smoothstep(p.speed||0,3,11)
+ for(let {joint,ankle,a,b} of legs){
+  if(!running){joint.rotation.x=ankle.rotation.x=0;continue}
+  // Offset diagonal pairs. Keep the planted hoof moving back at track speed.
+  const phase=t+(a*b<0?Math.PI:0)+b*.13
+  const phi=Math.atan2(Math.sin(phase),Math.cos(phase))
+  const step=p.stride||2
+  const half=Math.PI*.34/step
+  const foot=T.MathUtils.clamp(phi,-half,half)*step/(Math.PI*2*spec.length)
+  const recovery=Math.max(0,(Math.abs(phi)-half)/(Math.PI-half))
+  const swing=Math.sin(recovery*Math.PI)
+  let travel=foot*(1-recovery*recovery)+Math.sign(phi)*(.13+.06*pace)*swing
+  let reach=.46-.103*recovery-.048*compression
+  // Solve the two bone chain in the sagittal plane, including the rear hock offset.
+  const hock=b<0?.055:0
+  const upper=Math.hypot(.27,hock),lower=Math.hypot(.211,.022)
+  const flex=b*Math.acos(T.MathUtils.clamp((reach*reach+travel*travel-upper*upper-lower*lower)/(2*upper*lower),-.08,1))
+  const jointAngle=Math.atan2(travel,reach)-Math.atan2(lower*Math.sin(flex),upper+lower*Math.cos(flex))-Math.atan2(hock,.27)
+  const ankleAngle=flex+Math.atan2(hock,.27)+Math.atan2(.022,.211)
+  joint.rotation.x=T.MathUtils.lerp(jointAngle,-b*.39+.1*a,air)
+  ankle.rotation.x=T.MathUtils.lerp(ankleAngle,b*1.13,air)
+ }
+ // Find the lowest point of each oriented hoof ellipsoid, then align the stance to the dirt.
+ body.updateMatrix();root.updateMatrix()
+ let floor=Infinity
+ for(const {ankle} of legs){
+  ankle.updateWorldMatrix(true,false)
+  for(const hoof of ankle.children){
+   hoof.updateWorldMatrix(false,false)
+   const m=hoof.matrixWorld.elements
+   floor=Math.min(floor,m[13]-Math.hypot(m[1],m[5],m[9]))
+  }
+ }
+ body.position.y+=p.z-floor
+ ears.forEach((ear,j)=>ear.rotation.x=.09+Math.sin(t*2+j-.54)*.09+.1*Math.sin(clock*2.6+j)+.21*compression-.15*air)
  tail.rotation.z=.085*Math.sin(t);shadow.material.opacity=1/(1+p.z*2)
 }
 const hazardPaint=texture(256,g=>{
@@ -466,9 +587,9 @@ function draw(){
  let fov=wide?49:60
  camera.fov=fov
  if(intro){
- let distance=Math.max(2.4,1.97/camera.aspect)
+ let distance=Math.max(2.65,1.86/camera.aspect)
  camera.position.set(0,.96,distance)
- camera.lookAt(wide?.72:-.15,wide?.62:.5,0)
+ camera.lookAt(wide?.72:-.15,wide?.62:.575,0)
  }else{
  let follow=T.MathUtils.smoothstep(d,1,19),distance=Math.max(wide?4.7:6.7,(4.72-.93*follow)/camera.aspect)
  camera.position.set(player.x*(.4+.22*follow),distance*.57,distance)

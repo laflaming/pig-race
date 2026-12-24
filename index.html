@@ -126,19 +126,30 @@ function updateHud(){
  $('meters').textContent=Math.floor(player.d)+(mode?' м':' / 300 м')
  $('note').textContent=count>0?Math.ceil(count)+'\n'+(mode?'Убеги от повара!':'Свайп ← → смена дорожки'):elapsed<until?flash:elapsed<1.6?'Тапай быстрее!':boost>0?'Турбо!':!mode&&player.d>270?'До финиша '+Math.max(0,Math.ceil(300-player.d))+' м':''
 }
+function advance(p,speed,dt,previousHeight){
+ p.speed=speed
+ p.stride=(1.61+.139*speed)*builds[p.skin].length
+ p.phase=((p.phase||0)+Math.PI*2*speed*dt/p.stride)%(2*Math.PI)
+ p.d+=speed*dt
+ p.landedAgo=previousHeight>0&&!p.z?0:Math.min(1,(p.landedAgo??1)+dt)
+}
 function tick(dt){
  if(count>0){count-=dt;return}
  elapsed+=dt;boost-=dt;stun-=dt
- let p=player
+ let p=player,prev=p.z
+ p.lean=(p.lean||0)+(Math.sign(p.target-p.x)-(p.lean||0))*(1-Math.exp(-dt*12))
  p.x+=Math.sign(p.target-p.x)*Math.min(Math.abs(p.target-p.x),dt*6)
  p.v=Math.max(3,p.v-dt*3.9)
  p.vy-=22*dt;p.z=Math.max(0,p.z+p.vy*dt);if(!p.z)p.vy=0
  let speed=stun>0?2:boost>0?15:p.v
- p.d+=speed*dt
+ advance(p,speed,dt,prev)
  for(let b of bots){
- b.d+=(b.pace+.55*Math.sin(elapsed*1.7+b.x))*dt
- let hurdle=items.find(i=>i.x===b.x&&i.kind==='gate'&&Math.abs(i.d-b.d)<3)
- b.z=hurdle?1.5*(1-((hurdle.d-b.d)/3)**2):0
+ let old=b.z,velocity=b.pace+.55*Math.sin(elapsed*1.7+b.x)
+ let next=b.d+velocity*dt
+ let hurdle=items.find(i=>i.x===b.x&&i.kind==='gate'&&Math.abs(i.d-next)<3)
+ b.z=hurdle?1.5*(1-((hurdle.d-next)/3)**2):0
+ b.vy=hurdle?(hurdle.d-next)*velocity/3:0
+ advance(b,velocity,dt,old)
  }
  for(let i of items){
  if(i.done||i.d>p.d+.35)continue
