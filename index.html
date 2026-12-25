@@ -38,14 +38,22 @@ button,.pill{border-radius:16px;background:#1a190fc9;color:#fff8e9;box-shadow:0 
 @media(max-height:520px){h1{font-size:45px}}
 #jump.cue{background:#ffcf47;color:#381d08;box-shadow:0 0 0 3px #fff3cc,0 0 24px #ffae00}
 #daytime{position:absolute;right:14px;top:24%;font-size:14px;padding:10px 15px;border-radius:22px} @media(max-height:520px){#daytime{top:12px;left:16px;right:auto}}
+#ready{font-size:12px;color:#fff4db;text-shadow:0 1px 3px #241400}#start:disabled{opacity:.7}
+#progress{position:absolute;top:calc(max(14px,env(safe-area-inset-top)) + 57px);left:20px;right:20px;height:5px;border-radius:4px;background:#1a190f77;overflow:hidden}
+#progress i{display:block;width:0;height:100%;background:#ffcb54;transition:width .1s}
+#standings{list-style:none;padding:0;margin:13px 0;text-align:left;counter-reset:place}
+#standings li{display:flex;justify-content:space-between;gap:12px;padding:7px 10px;border-radius:8px;font-size:14px}
+#standings li.me{background:#ffcd6380;font-weight:900}#standings span{font-weight:500;opacity:.7}
+article{max-height:90dvh;overflow:auto}#stats{font-size:14px;margin-top:10px}
+#install-update{background:#fce5a5;color:#352008}
 </style>
 <main><canvas></canvas>
 <section id="menu"><header><h1>ХРЮ!</h1><small>ПОРОСЯЧЬИ БЕГА</small></header><button id="daytime" aria-label="Переключить день и закат"></button>
 <div class="panel"><div class="row"><button id="prev" aria-label="Предыдущий">‹</button><div id="pick"></div><button id="next" aria-label="Следующий">›</button></div>
-<div class="row"><button id="mode"></button><button id="level"></button></div><button class="big" id="start">На старт!</button></div></section>
-<section hidden id="hud"><div class="row"><div class="pill" id="rank"></div><div class="pill" id="meters"></div><button id="pause" aria-label="Пауза">II</button></div><div id="note"></div>
+<div class="row"><button id="mode"></button><button id="level"></button></div><button class="big" id="start" disabled>Загрузка…</button><div id="ready" role="status">Готовим трассу</div><button id="install-update" hidden>Обновить игру</button></div></section>
+<section hidden id="hud"><div class="row"><div class="pill" id="rank"></div><div class="pill" id="meters"></div><button id="pause" aria-label="Пауза">II</button></div><div id="progress" role="progressbar" aria-label="Пройденная дистанция" aria-valuemin="0" aria-valuemax="300"><i></i></div><div id="note"></div>
 <div class="row" id="controls"><button class="big" id="run">ТОПАЙ!</button><button id="jump">Прыжок</button></div></section>
-<section hidden id="dialog"><article><h2></h2><div id="stats"></div><button class="big" id="again"></button><button id="home">В меню</button></article></section></main>
+<section hidden id="dialog"><article><h2></h2><div id="stats"></div><ol id="standings"></ol><button class="big" id="again"></button><button id="home">В меню</button></article></section></main>
 <script src="three.min.js"></script><script>
 'use strict'
 const $=id=>document.getElementById(id), canvas=document.querySelector('canvas')
@@ -79,11 +87,11 @@ function start(){
  player={x:0,target:0,d:0,v:0,z:0,vy:0,skin}
  bots=mode?[]:[-2,-1,1,2].map((x,i)=>({...player,x,skin:(skin+i+1)%5,pace:6.1+level*1.35+i*.47}))
  seed=38+level;items=[];nextRow=24;populate()
- count=3;elapsed=boost=stun=until=apples=0;lastTap=-1;lead=12;flash='';updateHud()
+ count=3;elapsed=boost=stun=until=apples=0;$('standings').replaceChildren();lastTap=-1;lead=12;flash='';updateHud()
 }
 $('start').onclick=start
 function say(s){flash=s;until=elapsed+.85}
-function position(){return 1+bots.filter(b=>b.d>player.d).length}
+function position(){return 1+bots.filter(b=>b.finishedAt!==undefined||b.d>player.d).length}
 function dialog(pause){
  touches.clear();paused=pause;state='dialog';$('hud').hidden=true;$('dialog').hidden=false
  document.querySelector('h2').textContent=pause?'Пауза':mode?'Повар догнал!':position()===1?'Победа!':position()+'-е место'
@@ -91,6 +99,16 @@ function dialog(pause){
  let record=!pause&&(!old||(mode?value>old:value<old))
  if(record)save(key,value)
  $('stats').textContent=pause?'Тапай для разгона. Свайп в сторону меняет дорожку. Перепрыгивай грязь и барьеры. Собирай яблоки и жёлуди для ускорения.':(mode?value+' м':value.toFixed(2)+' с')+' · Бонусов '+apples+'\n'+(record?'Новый рекорд!':'Рекорд '+old+(mode?' м':' с'))
+ $('standings').replaceChildren()
+ if(!pause&&!mode){
+ const finishOrder=[{...player,name:names[skin],mine:true,finishedAt:elapsed},...bots.map(b=>({...b,name:names[b.skin]}))].sort((a,b)=>(a.finishedAt??Infinity)-(b.finishedAt??Infinity)||b.d-a.d)
+ finishOrder.forEach((runner,index)=>{
+ const li=document.createElement('li'),label=document.createElement('b'),detail=document.createElement('span')
+ li.classList.toggle('me',!!runner.mine);label.textContent=(index+1)+'. '+runner.name+(runner.mine?' · ты':'')
+ detail.textContent=runner.finishedAt!==undefined?runner.finishedAt.toFixed(2)+' с':'−'+Math.max(0,Math.ceil(300-runner.d))+' м'
+ li.append(label,detail);$('standings').append(li)
+ })
+ }
  $('again').textContent=pause?'Продолжить':'Ещё раз!'
 }
 $('again').onclick=()=>{if(!paused)return start();state='race';$('hud').hidden=false;$('dialog').hidden=true}
@@ -116,6 +134,9 @@ window.addEventListener('pointermove',e=>{
 for(let t of ['pointerup','pointercancel'])window.addEventListener(t,e=>touches.delete(e.pointerId))
 window.onkeydown=e=>{if(!e.repeat)action(({ArrowLeft:-1,ArrowRight:1,ArrowUp:'jump',Space:'run'})[e.code])}
 function updateHud(){
+ $('progress').hidden=mode===1
+ $('progress').setAttribute('aria-valuenow',Math.min(300,Math.floor(player.d)))
+ $('progress').firstElementChild.style.width=Math.min(100,player.d/3)+'%'
  const danger=items.find(i=>!i.done&&Math.abs(i.x-player.x)<.57&&(i.kind==='gate'||i.kind==='mud'))
  const gap=danger?danger.d-player.d-.35:Infinity
  const projected=t=>{let coast=Math.min(t,Math.max(0,player.v-3)/3.9);return player.v*coast-1.95*coast*coast+3*(t-coast)}
@@ -144,12 +165,15 @@ function tick(dt){
  let speed=stun>0?2:boost>0?15:p.v
  advance(p,speed,dt,prev)
  for(let b of bots){
+ if(b.finishedAt!==undefined)continue
+ let before=b.d
  let old=b.z,velocity=b.pace+.55*Math.sin(elapsed*1.7+b.x)
  let next=b.d+velocity*dt
  let hurdle=items.find(i=>i.x===b.x&&i.kind==='gate'&&Math.abs(i.d-next)<3)
  b.z=hurdle?1.5*(1-((hurdle.d-next)/3)**2):0
  b.vy=hurdle?(hurdle.d-next)*velocity/3:0
  advance(b,velocity,dt,old)
+ if(!mode&&b.d>=300){b.finishedAt=elapsed-(b.d-300)/velocity;b.d=300}
  }
  for(let i of items){
  if(i.done||i.d>p.d+.35)continue
@@ -160,7 +184,7 @@ function tick(dt){
  }
  items=items.filter(i=>i.d>p.d-6);populate()
  if(mode){lead=Math.min(18,lead+(speed-6-level*1.3-elapsed*.059)*dt);if(lead<=0)dialog(false)}
- else if(p.d>=300)dialog(false)
+ else if(p.d>=300){elapsed-=(p.d-300)/speed;p.d=300;dialog(false)}
 }
 </script><script src="assets/sculpt.js"></script><script src="world.js"></script><script>
 let previous=performance.now()
@@ -173,6 +197,27 @@ function frame(now){
  }
  draw();requestAnimationFrame(frame)
 }
-if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js').catch(()=>{})
+function startup(){
+ const textures=maps.every(t=>t.image)
+ if(textures){$('start').disabled=false;$('start').textContent='На старт!';$('ready').textContent='Свайп ← → дорожка · Прыжок ↑';return}
+ setTimeout(startup,120)
+}
+THREE.DefaultLoadingManager.onError=()=>{
+ $('ready').textContent='Не удалось загрузить часть графики. Проверь интернет и обнови страницу.'
+}
+startup()
+if('serviceWorker' in navigator&&location.protocol!=='file:'){
+ let pendingWorker
+ const offer=worker=>{pendingWorker=worker;$('install-update').hidden=false}
+ navigator.serviceWorker.register('./sw.js').then(reg=>{
+ if(reg.waiting)offer(reg.waiting)
+ reg.addEventListener('updatefound',()=>{let worker=reg.installing
+ worker.addEventListener('statechange',()=>{if(worker.state==='installed'&&navigator.serviceWorker.controller)offer(worker)})
+ })
+ }).catch(()=>{})
+ $('install-update').onclick=()=>pendingWorker?.postMessage({type:'ACTIVATE'})
+ let reloading=false
+ navigator.serviceWorker.addEventListener('controllerchange',()=>{if(pendingWorker&&!reloading){reloading=true;location.reload()}})
+}
 menu();requestAnimationFrame(frame)
 </script></html>
