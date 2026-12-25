@@ -1,7 +1,9 @@
 'use strict'
 const T=THREE,renderer=new T.WebGLRenderer({canvas,antialias:false,alpha:false,powerPreference:'high-performance'})
 renderer.shadowMap.enabled=true
-renderer.shadowMap.type=T.PCFShadowMap
+renderer.shadowMap.type=T.PCFSoftShadowMap
+renderer.toneMapping=T.ACESFilmicToneMapping
+renderer.toneMappingExposure=1.12
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(60,1,.45,140)
 scene.background=new T.Color(0xffefd7)
 scene.fog=new T.FogExp2(0x8b9b73,.019)
@@ -34,6 +36,44 @@ function photo(name,linear=false){
  maps.push(t);return t
 }
 const skyTex=photo('meadow')
+const reflection=loader.load('assets/meadow.jpg',t=>{
+ t.colorSpace=T.SRGBColorSpace;t.mapping=T.EquirectangularReflectionMapping
+ scene.environment=t
+})
+let graphics=localStorage.getItem('pigGraphics')||'auto'
+function applyGraphics(){
+ const low=graphics==='low',ultra=graphics==='high'
+ renderer.setPixelRatio(Math.min(low?1:ultra?2:1.45,devicePixelRatio))
+ renderer.setSize(canvas.clientWidth,canvas.clientHeight,false)
+ const resolution=low?512:ultra?2048:1024
+ sun.shadow.mapSize.set(resolution,resolution)
+ if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null}
+ renderer.shadowMap.enabled=!low
+}
+const gfx=document.createElement('select')
+gfx.setAttribute('aria-label','Качество графики')
+gfx.style.cssText='position:fixed;right:14px;top:calc(24% + 52px);z-index:30;max-width:130px;background:#243c32e8;color:#fff3d2;border:1px solid #a5bba2;border-radius:12px;padding:10px;font:14px system-ui'
+for(const [v,n] of [['auto','Графика · Авто'],['low','Эконом'],['med','Высокая'],['high','Ультра']]){
+ const o=document.createElement('option');o.value=v;o.textContent=n;gfx.append(o)
+}
+gfx.value=graphics;gfx.onchange=()=>{graphics=gfx.value;localStorage.setItem('pigGraphics',graphics);applyGraphics()}
+document.body.append(gfx)
+applyGraphics()
+window.addEventListener('resize',applyGraphics)
+let graphicsFrames=0,graphicsElapsed=0,graphicsLast=performance.now()
+function monitorGraphics(){
+ const now=performance.now(),dt=now-graphicsLast;graphicsLast=now
+ if(graphics!=='auto'||document.hidden||dt>250)return
+ graphicsElapsed+=dt;graphicsFrames++
+ if(graphicsElapsed>4000){
+  if(graphicsFrames/graphicsElapsed*1000<26){
+   renderer.setPixelRatio(1);renderer.setSize(canvas.clientWidth,canvas.clientHeight,false)
+   renderer.shadowMap.enabled=false
+  }
+  graphicsElapsed=graphicsFrames=0
+ }
+}
+
 const sky=new T.Mesh(new T.SphereGeometry(110,80,48),new T.MeshBasicMaterial({map:skyTex,side:T.BackSide,fog:false}))
 scene.add(sky)
 const sphere=new T.SphereGeometry(1,16,12),box=new T.BoxGeometry(),rock=new T.IcosahedronGeometry(1,1),cylinder=new T.CylinderGeometry(1,1,1,12)
@@ -293,7 +333,7 @@ function pigModel(k){
  }
  for(let [name,v,n] of [['uv',uv,2],['color',shades,3],['skinWeight',weights,4]])skinGeo.setAttribute(name,new T.Float32BufferAttribute(v,n))
  skinGeo.setAttribute('skinIndex',new T.Uint16BufferAttribute(idx,4))
- const mesh=new T.SkinnedMesh(skinGeo,new T.MeshStandardMaterial({map:hide,vertexColors:true,bumpMap:hide,bumpScale:.002,roughness:.72}))
+ const mesh=new T.SkinnedMesh(skinGeo,new T.MeshStandardMaterial({map:hide,vertexColors:true,bumpMap:hide,bumpScale:.002,roughness:.56,envMapIntensity:.35}))
  // Sample markings in rest coordinates so the edges stay smooth during animation.
  if(k===4||k===1){
   mesh.material.customProgramCacheKey=()=> 'coat'+k
@@ -338,7 +378,7 @@ function pigModel(k){
   skinColors.push(c.r,c.g,c.b)
  }
  disc.setAttribute('color',new T.Float32BufferAttribute(skinColors,3));disc.computeVertexNormals()
- const muzzle=new T.Mesh(disc,new T.MeshStandardMaterial({vertexColors:true,bumpMap:hide,bumpScale:.0018,roughness:.43}))
+ const muzzle=new T.Mesh(disc,new T.MeshStandardMaterial({vertexColors:true,bumpMap:hide,bumpScale:.0018,roughness:.3,envMapIntensity:.7}))
  muzzle.castShadow=true;snout.add(muzzle)
  const eyes=[]
  // Short whiskers below the bridge, attached to the moving snout.
@@ -581,6 +621,7 @@ function trail(){
  dustGeo.setDrawRange(0,n);dustPos.needsUpdate=true
 }
 function draw(){
+ monitorGraphics()
  trail()
  const intro=state==='menu',wide=W>H,d=intro?0:player.d
   rim.intensity=intro?1.58:evening?.9:.73
